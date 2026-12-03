@@ -38,7 +38,7 @@
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+    font-family: system-ui, sans-serif;
     background: var(--surface-0);
     color: var(--text-primary);
     line-height: 1.6;
@@ -62,12 +62,6 @@
     padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px;
     background: var(--surface-0); color: var(--text-primary);
   }
-  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-  .presets button {
-    font: inherit; font-size: .8rem; padding: 2px 8px; border-radius: 999px;
-    border: 1px solid var(--border); background: transparent; color: var(--text-secondary); cursor: pointer;
-  }
-  .presets button:hover { color: var(--text-primary); border-color: var(--text-secondary); }
   .buttons { display: flex; gap: 8px; }
   .btn {
     font: inherit; font-size: 1.05rem; font-weight: 600;
@@ -75,7 +69,6 @@
     border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
   }
   .btn.secondary { background: transparent; color: var(--text-primary); border-color: var(--border); }
-  .btn:disabled { opacity: .5; cursor: progress; }
   .status { color: var(--text-secondary); font-size: .9rem; margin-top: 10px; min-height: 1.4em; }
   .error { color: #c62f30; }
 
@@ -137,7 +130,7 @@
 <body>
 <main>
   <h1>サイコロ シミュレーター</h1>
-  <p class="lead">6面のサイコロを好きな個数だけ、好きな回数振れます。</p>
+  <p class="lead">6面のサイコロを好きな個数だけ振れます。</p>
 
   <section aria-labelledby="h-controls">
     <h2 id="h-controls">振る</h2>
@@ -145,18 +138,6 @@
       <div class="field">
         <label for="count">サイコロの個数（1〜100）</label>
         <input id="count" type="number" min="1" max="100" step="1" value="2" inputmode="numeric">
-      </div>
-      <div class="field">
-        <label for="times">振る回数（1〜100,000）</label>
-        <input id="times" type="number" min="1" max="100000" step="1" value="1" inputmode="numeric">
-        <div class="presets" aria-label="回数のプリセット">
-          <button type="button" data-times="1">1</button>
-          <button type="button" data-times="10">10</button>
-          <button type="button" data-times="100">100</button>
-          <button type="button" data-times="1000">1,000</button>
-          <button type="button" data-times="10000">1万</button>
-          <button type="button" data-times="100000">10万</button>
-        </div>
       </div>
       <div class="buttons">
         <button id="roll" class="btn" type="button">振る</button>
@@ -195,7 +176,7 @@
 <script>
 (() => {
   'use strict';
-  const MAX_DICE = 100, MAX_TIMES = 100000, HISTORY_LIMIT = 500;
+  const MAX_DICE = 100, HISTORY_LIMIT = 500;
   const FACES = 6;
   const PIPS = { 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
@@ -203,7 +184,6 @@
   let counts = new Array(FACES + 1).fill(0); // index 1..6
   let totalRolls = 0;      // 振った回数（1回＝n個まとめて）
   let history = [];        // { no, faces: Uint8Array }（新しいものが末尾）
-  let busy = false;
 
   // 乱数：crypto で偏りのない 1..6（棄却法）
   const BUF_SIZE = 65536 / 4;
@@ -219,7 +199,7 @@
   }
 
   const $ = (id) => document.getElementById(id);
-  const countInput = $('count'), timesInput = $('times');
+  const countInput = $('count');
   const rollBtn = $('roll'), resetBtn = $('reset'), statusEl = $('status');
 
   function readInt(input, min, max, name) {
@@ -230,14 +210,9 @@
     return v;
   }
 
-  document.querySelectorAll('[data-times]').forEach((b) => {
-    b.addEventListener('click', () => { timesInput.value = b.dataset.times; });
-  });
-
   rollBtn.addEventListener('click', start);
-  [countInput, timesInput].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); }));
+  countInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
   resetBtn.addEventListener('click', () => {
-    if (busy) return;
     counts = new Array(FACES + 1).fill(0);
     totalRolls = 0; history = [];
     statusEl.textContent = 'リセットしました。';
@@ -246,44 +221,22 @@
   });
 
   function start() {
-    if (busy) return;
-    let n, times;
+    let n;
     try {
       n = readInt(countInput, 1, MAX_DICE, 'サイコロの個数');
-      times = readInt(timesInput, 1, MAX_TIMES, '振る回数');
     } catch (err) {
       statusEl.textContent = err.message;
       statusEl.classList.add('error');
       return;
     }
     statusEl.classList.remove('error');
-    busy = true; rollBtn.disabled = true; resetBtn.disabled = true;
-
-    // 画面を止めないよう、まとまった単位ごとに区切って振る
-    const perChunk = Math.max(1, Math.floor(200000 / n));
-    let done = 0;
-    let last = null;
-    const step = () => {
-      const end = Math.min(times, done + perChunk);
-      for (; done < end; done++) {
-        const faces = new Uint8Array(n);
-        for (let i = 0; i < n; i++) { const v = rollDie(); faces[i] = v; counts[v]++; }
-        totalRolls++;
-        // 履歴は直近の分だけ持つ
-        if (times - done <= HISTORY_LIMIT) history.push({ no: totalRolls, faces });
-        last = faces;
-      }
-      if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
-      if (done < times) {
-        statusEl.textContent = `振っています… ${done.toLocaleString()} / ${times.toLocaleString()} 回`;
-        setTimeout(step, 0);
-      } else {
-        busy = false; rollBtn.disabled = false; resetBtn.disabled = false;
-        statusEl.textContent = `${n} 個のサイコロを ${times.toLocaleString()} 回振りました。`;
-        renderAll(last);
-      }
-    };
-    step();
+    const faces = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { const v = rollDie(); faces[i] = v; counts[v]++; }
+    totalRolls++;
+    history.push({ no: totalRolls, faces });
+    if (history.length > HISTORY_LIMIT) history.shift();
+    statusEl.textContent = `${n} 個のサイコロを振りました。`;
+    renderAll(faces);
   }
 
   // ---- 描画 ----
