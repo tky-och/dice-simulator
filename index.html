@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>サイコロ シミュレーター</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #f6f6f4;
+    --surface-1: #ffffff;
+    --border: #e2e2de;
+    --grid: #ececea;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --series-1: #257de0;
+    --accent: #257de0;
+    --accent-text: #ffffff;
+    --die-face: #ffffff;
+    --die-pip: #191919;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-0: #111111;
+      --surface-1: #191919;
+      --border: #333333;
+      --grid: #2a2a2a;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --series-1: #338ced;
+      --accent: #338ced;
+      --accent-text: #ffffff;
+      --die-face: #f4f4f2;
+      --die-pip: #191919;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+    background: var(--surface-0);
+    color: var(--text-primary);
+    line-height: 1.6;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .lead { color: var(--text-secondary); margin: 0 0 20px; }
+  section {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 20px;
+    margin-bottom: 16px;
+  }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: .9rem; color: var(--text-secondary); }
+  .field input {
+    font: inherit; font-size: 1.1rem; width: 9em;
+    padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface-0); color: var(--text-primary);
+  }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .presets button {
+    font: inherit; font-size: .8rem; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--border); background: transparent; color: var(--text-secondary); cursor: pointer;
+  }
+  .presets button:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+  .buttons { display: flex; gap: 8px; }
+  .btn {
+    font: inherit; font-size: 1.05rem; font-weight: 600;
+    padding: 8px 22px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
+  }
+  .btn.secondary { background: transparent; color: var(--text-primary); border-color: var(--border); }
+  .btn:disabled { opacity: .5; cursor: progress; }
+  .status { color: var(--text-secondary); font-size: .9rem; margin-top: 10px; min-height: 1.4em; }
+  .error { color: #c62f30; }
+
+  /* サイコロ */
+  .dice { display: flex; flex-wrap: wrap; gap: 10px; }
+  .die {
+    width: 52px; height: 52px; border-radius: 10px;
+    background: var(--die-face); border: 1px solid #c9c9c4;
+    box-shadow: 0 2px 0 rgba(0,0,0,.12);
+    display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+    padding: 7px;
+  }
+  .dice.many .die { width: 40px; height: 40px; padding: 5px; border-radius: 8px; }
+  .pip { border-radius: 50%; background: var(--die-pip); margin: 2px; visibility: hidden; }
+  .die[data-v="1"] .pip { background: #d32f2f; }
+  .pip.on { visibility: visible; }
+  @keyframes shake {
+    0% { transform: rotate(0); } 25% { transform: rotate(-12deg) translateY(-3px); }
+    50% { transform: rotate(10deg); } 75% { transform: rotate(-6deg) translateY(-1px); } 100% { transform: rotate(0); }
+  }
+  .die.rolling { animation: shake .35s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .die.rolling { animation: none; } }
+  .caption { color: var(--text-secondary); font-size: .9rem; margin-top: 10px; }
+  .empty { color: var(--text-secondary); }
+
+  /* グラフ */
+  .chart-wrap { position: relative; }
+  svg.chart { width: 100%; height: auto; display: block; }
+  svg.chart text { fill: var(--text-secondary); font-size: 12px; }
+  svg.chart .bar { fill: var(--series-1); }
+  svg.chart .hit { fill: transparent; cursor: default; }
+  svg.chart .grid { stroke: var(--grid); stroke-width: 1; }
+  svg.chart .axis { stroke: var(--text-secondary); stroke-width: 1; }
+  svg.chart .ref { stroke: var(--text-primary); stroke-width: 2; stroke-dasharray: 6 4; }
+  svg.chart .ref-label { fill: var(--text-primary); font-size: 12px; }
+  svg.chart .val { fill: var(--text-primary); font-size: 12px; }
+  .tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0,0,0,.15);
+    padding: 6px 10px; font-size: .85rem; white-space: nowrap;
+  }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; margin-top: 12px; }
+  th, td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: right; }
+  th:first-child, td:first-child { text-align: center; }
+  th { color: var(--text-secondary); font-weight: 600; font-size: .9rem; }
+  .summary { color: var(--text-secondary); font-size: .9rem; margin: 0 0 8px; }
+
+  /* 履歴 */
+  .history { max-height: 360px; overflow-y: auto; font-variant-numeric: tabular-nums; }
+  .history ol { list-style: none; margin: 0; padding: 0; }
+  .history li { padding: 4px 0; border-bottom: 1px solid var(--grid); display: flex; gap: 12px; }
+  .history .no { color: var(--text-secondary); min-width: 6.5em; flex-shrink: 0; }
+  .history .faces { word-break: break-all; letter-spacing: .08em; }
+  .note { color: var(--text-secondary); font-size: .85rem; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>サイコロ シミュレーター</h1>
+  <p class="lead">6面のサイコロを好きな個数だけ、好きな回数振れます。</p>
+
+  <section aria-labelledby="h-controls">
+    <h2 id="h-controls">振る</h2>
+    <div class="controls">
+      <div class="field">
+        <label for="count">サイコロの個数（1〜100）</label>
+        <input id="count" type="number" min="1" max="100" step="1" value="2" inputmode="numeric">
+      </div>
+      <div class="field">
+        <label for="times">振る回数（1〜100,000）</label>
+        <input id="times" type="number" min="1" max="100000" step="1" value="1" inputmode="numeric">
+        <div class="presets" aria-label="回数のプリセット">
+          <button type="button" data-times="1">1</button>
+          <button type="button" data-times="10">10</button>
+          <button type="button" data-times="100">100</button>
+          <button type="button" data-times="1000">1,000</button>
+          <button type="button" data-times="10000">1万</button>
+          <button type="button" data-times="100000">10万</button>
+        </div>
+      </div>
+      <div class="buttons">
+        <button id="roll" class="btn" type="button">振る</button>
+        <button id="reset" class="btn secondary" type="button">リセット</button>
+      </div>
+    </div>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h-latest">
+    <h2 id="h-latest">最新の出目</h2>
+    <div id="dice" class="dice"><span class="empty">まだ振っていません。</span></div>
+    <div id="latest-caption" class="caption"></div>
+  </section>
+
+  <section aria-labelledby="h-hist">
+    <h2 id="h-hist">出目の集計</h2>
+    <p id="summary" class="summary">まだ振っていません。</p>
+    <div class="chart-wrap">
+      <svg id="chart" class="chart" viewBox="0 0 640 300" role="img" aria-label="出目ごとの相対度数の棒グラフ"></svg>
+      <div id="tooltip" class="tooltip"></div>
+    </div>
+    <table aria-label="出目の集計表">
+      <thead><tr><th>出目</th><th>度数</th><th>相対度数</th><th>理論値（1/6）との差</th></tr></thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </section>
+
+  <section aria-labelledby="h-history">
+    <h2 id="h-history">振った履歴</h2>
+    <div class="history" id="history"><span class="empty">まだ振っていません。</span></div>
+    <p class="note">履歴は新しい順に直近 500 回まで表示します（集計はすべての回が対象）。</p>
+  </section>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const MAX_DICE = 100, MAX_TIMES = 100000, HISTORY_LIMIT = 500;
+  const FACES = 6;
+  const PIPS = { 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+
+  // 状態
+  let counts = new Array(FACES + 1).fill(0); // index 1..6
+  let totalRolls = 0;      // 振った回数（1回＝n個まとめて）
+  let history = [];        // { no, faces: Uint8Array }（新しいものが末尾）
+  let busy = false;
+
+  // 乱数：crypto で偏りのない 1..6（棄却法）
+  const BUF_SIZE = 65536 / 4;
+  const buf = new Uint32Array(BUF_SIZE);
+  let bufPos = BUF_SIZE;
+  const LIMIT = Math.floor(0x100000000 / FACES) * FACES;
+  function rollDie() {
+    for (;;) {
+      if (bufPos >= BUF_SIZE) { crypto.getRandomValues(buf); bufPos = 0; }
+      const x = buf[bufPos++];
+      if (x < LIMIT) return (x % FACES) + 1;
+    }
+  }
+
+  const $ = (id) => document.getElementById(id);
+  const countInput = $('count'), timesInput = $('times');
+  const rollBtn = $('roll'), resetBtn = $('reset'), statusEl = $('status');
+
+  function readInt(input, min, max, name) {
+    const v = Number(input.value);
+    if (!Number.isInteger(v) || v < min || v > max) {
+      throw new Error(`${name}は ${min}〜${max.toLocaleString()} の整数で入力してください。`);
+    }
+    return v;
+  }
+
+  document.querySelectorAll('[data-times]').forEach((b) => {
+    b.addEventListener('click', () => { timesInput.value = b.dataset.times; });
+  });
+
+  rollBtn.addEventListener('click', start);
+  [countInput, timesInput].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); }));
+  resetBtn.addEventListener('click', () => {
+    if (busy) return;
+    counts = new Array(FACES + 1).fill(0);
+    totalRolls = 0; history = [];
+    statusEl.textContent = 'リセットしました。';
+    statusEl.classList.remove('error');
+    renderAll(null);
+  });
+
+  function start() {
+    if (busy) return;
+    let n, times;
+    try {
+      n = readInt(countInput, 1, MAX_DICE, 'サイコロの個数');
+      times = readInt(timesInput, 1, MAX_TIMES, '振る回数');
+    } catch (err) {
+      statusEl.textContent = err.message;
+      statusEl.classList.add('error');
+      return;
+    }
+    statusEl.classList.remove('error');
+    busy = true; rollBtn.disabled = true; resetBtn.disabled = true;
+
+    // 画面を止めないよう、まとまった単位ごとに区切って振る
+    const perChunk = Math.max(1, Math.floor(200000 / n));
+    let done = 0;
+    let last = null;
+    const step = () => {
+      const end = Math.min(times, done + perChunk);
+      for (; done < end; done++) {
+        const faces = new Uint8Array(n);
+        for (let i = 0; i < n; i++) { const v = rollDie(); faces[i] = v; counts[v]++; }
+        totalRolls++;
+        // 履歴は直近の分だけ持つ
+        if (times - done <= HISTORY_LIMIT) history.push({ no: totalRolls, faces });
+        last = faces;
+      }
+      if (history.length > HISTORY_LIMIT) history = history.slice(-HISTORY_LIMIT);
+      if (done < times) {
+        statusEl.textContent = `振っています… ${done.toLocaleString()} / ${times.toLocaleString()} 回`;
+        setTimeout(step, 0);
+      } else {
+        busy = false; rollBtn.disabled = false; resetBtn.disabled = false;
+        statusEl.textContent = `${n} 個のサイコロを ${times.toLocaleString()} 回振りました。`;
+        renderAll(last);
+      }
+    };
+    step();
+  }
+
+  // ---- 描画 ----
+  function dieEl(v, animate) {
+    const d = document.createElement('div');
+    d.className = 'die' + (animate ? ' rolling' : '');
+    d.dataset.v = v;
+    d.setAttribute('role', 'img');
+    d.setAttribute('aria-label', `${v} の目`);
+    for (let i = 0; i < 9; i++) {
+      const p = document.createElement('span');
+      p.className = 'pip' + (PIPS[v].includes(i) ? ' on' : '');
+      d.appendChild(p);
+    }
+    return d;
+  }
+
+  function renderLatest(last) {
+    const box = $('dice'), cap = $('latest-caption');
+    box.replaceChildren();
+    if (!last) {
+      box.innerHTML = '<span class="empty">まだ振っていません。</span>';
+      cap.textContent = '';
+      return;
+    }
+    box.classList.toggle('many', last.length > 20);
+    const frag = document.createDocumentFragment();
+    last.forEach((v) => frag.appendChild(dieEl(v, true)));
+    box.appendChild(frag);
+    cap.textContent = `第 ${totalRolls.toLocaleString()} 回の出目`;
+  }
+
+  function renderHistory() {
+    const box = $('history');
+    if (!history.length) { box.innerHTML = '<span class="empty">まだ振っていません。</span>'; return; }
+    const ol = document.createElement('ol');
+    for (let i = history.length - 1; i >= 0; i--) {
+      const h = history[i];
+      const li = document.createElement('li');
+      const no = document.createElement('span'); no.className = 'no'; no.textContent = `第 ${h.no.toLocaleString()} 回`;
+      const f = document.createElement('span'); f.className = 'faces'; f.textContent = Array.from(h.faces).join(' ');
+      li.append(no, f);
+      ol.appendChild(li);
+    }
+    box.replaceChildren(ol);
+  }
+
+  function renderStats() {
+    const total = counts.reduce((a, b) => a + b, 0);
+    const summary = $('summary'), tbody = $('table-body');
+    summary.textContent = total
+      ? `振った回数 ${totalRolls.toLocaleString()} 回・出た目の総数 ${total.toLocaleString()} 個`
+      : 'まだ振っていません。';
+
+    tbody.replaceChildren();
+    for (let v = 1; v <= FACES; v++) {
+      const rel = total ? counts[v] / total : 0;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${v}</td><td>${counts[v].toLocaleString()}</td>` +
+        `<td>${total ? (rel * 100).toFixed(2) + '%' : '—'}</td>` +
+        `<td>${total ? signed((rel - 1 / FACES) * 100) + ' pt' : '—'}</td>`;
+      tbody.appendChild(tr);
+    }
+    renderChart(total);
+  }
+
+  function signed(x) {
+    const s = Math.abs(x).toFixed(2);
+    if (Number(s) === 0) return '±0.00';
+    return (x > 0 ? '+' : '−') + s;
+  }
+
+  function renderChart(total) {
+    const svg = $('chart');
+    const W = 640, H = 300, m = { t: 20, r: 70, b: 36, l: 48 };
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const rels = [];
+    for (let v = 1; v <= FACES; v++) rels.push(total ? counts[v] / total : 0);
+    const maxRel = Math.max(1 / FACES, ...rels);
+    // 目盛りの上限：5% 刻みで切り上げ
+    const yMax = Math.min(1, Math.ceil((maxRel * 1.1) / 0.05) * 0.05);
+    const y = (r) => m.t + ph - (r / yMax) * ph;
+    const band = pw / FACES, bw = Math.min(56, band * 0.55);
+    const ns = 'http://www.w3.org/2000/svg';
+    const el = (tag, attrs, text) => {
+      const e = document.createElementNS(ns, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (text != null) e.textContent = text;
+      return e;
+    };
+    svg.replaceChildren();
+
+    // 目盛り（横線）
+    const tickStep = yMax <= 0.25 ? 0.05 : yMax <= 0.5 ? 0.1 : 0.2;
+    for (let t = 0; t <= yMax + 1e-9; t += tickStep) {
+      svg.appendChild(el('line', { class: 'grid', x1: m.l, x2: m.l + pw, y1: y(t), y2: y(t) }));
+      svg.appendChild(el('text', { x: m.l - 8, y: y(t) + 4, 'text-anchor': 'end' }, `${Math.round(t * 100)}%`));
+    }
+
+    // 棒
+    rels.forEach((r, i) => {
+      const cx = m.l + band * i + band / 2;
+      const x0 = cx - bw / 2, top = y(r), base = y(0);
+      if (r > 0) {
+        const h = base - top, rad = Math.min(4, h);
+        // 上端だけ角を丸める（底は基線に揃える）
+        const d = `M${x0},${base} V${top + rad} Q${x0},${top} ${x0 + rad},${top} H${x0 + bw - rad} Q${x0 + bw},${top} ${x0 + bw},${top + rad} V${base} Z`;
+        svg.appendChild(el('path', { class: 'bar', d }));
+      }
+      svg.appendChild(el('text', { x: cx, y: H - m.b + 20, 'text-anchor': 'middle' }, `${i + 1}`));
+    });
+    svg.appendChild(el('line', { class: 'axis', x1: m.l, x2: m.l + pw, y1: y(0), y2: y(0) }));
+
+    // 理論値 1/6 の線
+    svg.appendChild(el('line', { class: 'ref', x1: m.l, x2: m.l + pw, y1: y(1 / FACES), y2: y(1 / FACES) }));
+    svg.appendChild(el('text', { class: 'ref-label', x: m.l + pw + 6, y: y(1 / FACES) + 4 }, '理論値 1/6'));
+
+    // ホバー用の当たり判定（棒より広い）
+    const tip = $('tooltip');
+    rels.forEach((r, i) => {
+      const hit = el('rect', { class: 'hit', x: m.l + band * i, y: m.t, width: band, height: ph });
+      const show = (ev) => {
+        if (!total) return;
+        tip.innerHTML = `<strong>${i + 1} の目</strong><br>度数 ${counts[i + 1].toLocaleString()}<br>相対度数 ${(r * 100).toFixed(2)}%`;
+        tip.style.display = 'block';
+        const wrap = svg.parentElement.getBoundingClientRect();
+        const sx = wrap.width / W;
+        let left = (m.l + band * i + band / 2) * sx - tip.offsetWidth / 2;
+        left = Math.max(0, Math.min(wrap.width - tip.offsetWidth, left));
+        tip.style.left = left + 'px';
+        tip.style.top = Math.max(0, y(r) * sx - tip.offsetHeight - 8) + 'px';
+      };
+      hit.addEventListener('mouseenter', show);
+      hit.addEventListener('mousemove', show);
+      hit.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+      svg.appendChild(hit);
+    });
+  }
+
+  function renderAll(last) {
+    renderLatest(last);
+    renderStats();
+    renderHistory();
+  }
+
+  renderAll(null);
+})();
+</script>
+</body>
+</html>
