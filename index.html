@@ -63,6 +63,9 @@
     background: var(--surface-0); color: var(--text-primary);
   }
   .buttons { display: flex; gap: 8px; }
+  .option { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+  .option input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+  section[hidden] { display: none; }
   .btn {
     font: inherit; font-size: 1.05rem; font-weight: 600;
     padding: 8px 22px; border-radius: 8px; cursor: pointer;
@@ -143,6 +146,7 @@
         <button id="roll" class="btn" type="button">振る</button>
         <button id="reset" class="btn secondary" type="button">リセット</button>
       </div>
+      <label class="option"><input id="show-stats" type="checkbox"> 出目の集計を表示する</label>
     </div>
     <div id="status" class="status" role="status" aria-live="polite"></div>
   </section>
@@ -153,7 +157,7 @@
     <div id="latest-caption" class="caption"></div>
   </section>
 
-  <section aria-labelledby="h-hist">
+  <section id="stats" aria-labelledby="h-hist" hidden>
     <h2 id="h-hist">出目の集計</h2>
     <p id="summary" class="summary">まだ振っていません。</p>
     <div class="chart-wrap">
@@ -381,6 +385,13 @@
     renderStats();
     renderHistory();
   }
+
+  // 出目の集計の表示・非表示（集計そのものは常に裏で数えている）
+  const showStats = $('show-stats'), statsSec = $('stats');
+  showStats.addEventListener('change', () => {
+    statsSec.hidden = !showStats.checked;
+    if (showStats.checked) renderStats();
+  });
 
   renderAll(null);
 })();
