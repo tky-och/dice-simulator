@@ -71,6 +71,7 @@
     padding: 8px 22px; border-radius: 8px; cursor: pointer;
     border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
   }
+  .btn:disabled { opacity: .6; cursor: default; }
   .btn.secondary { background: transparent; color: var(--text-primary); border-color: var(--border); }
   .status { color: var(--text-secondary); font-size: .9rem; margin-top: 10px; min-height: 1.4em; }
   .error { color: #c62f30; }
@@ -88,11 +89,18 @@
   .pip { border-radius: 50%; background: var(--die-pip); margin: 2px; visibility: hidden; }
   .die[data-v="1"] .pip { background: #d32f2f; }
   .pip.on { visibility: visible; }
-  @keyframes shake {
-    0% { transform: rotate(0); } 25% { transform: rotate(-12deg) translateY(-3px); }
-    50% { transform: rotate(10deg); } 75% { transform: rotate(-6deg) translateY(-1px); } 100% { transform: rotate(0); }
+  /* 転がる演出：上から落ちて、回りながら跳ねて止まる（--dx・--spin・--dur は1個ずつ乱数で決める） */
+  @keyframes tumble {
+    0%   { transform: translate(var(--dx), -70px) rotate(var(--spin)); opacity: 0; }
+    12%  { opacity: 1; }
+    40%  { transform: translate(calc(var(--dx) * .45), 0) rotate(calc(var(--spin) * .45)); }
+    55%  { transform: translate(calc(var(--dx) * .25), -18px) rotate(calc(var(--spin) * .2)); }
+    70%  { transform: translate(calc(var(--dx) * .1), 0) rotate(calc(var(--spin) * .08)); }
+    82%  { transform: translate(calc(var(--dx) * .04), -5px) rotate(calc(var(--spin) * .03)); }
+    100% { transform: translate(0, 0) rotate(0); opacity: 1; }
   }
-  .die.rolling { animation: shake .35s ease-out; }
+  .die.rolling { animation: tumble var(--dur, 900ms) cubic-bezier(.3, .6, .4, 1) both; }
+  .dice { overflow-x: clip; }
   @media (prefers-reduced-motion: reduce) { .die.rolling { animation: none; } }
   .caption { color: var(--text-secondary); font-size: .9rem; margin-top: 10px; }
   .empty { color: var(--text-secondary); }
@@ -217,6 +225,7 @@
   rollBtn.addEventListener('click', start);
   countInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
   resetBtn.addEventListener('click', () => {
+    if (rolling) return;
     counts = new Array(FACES + 1).fill(0);
     totalRolls = 0; history = [];
     statusEl.textContent = 'リセットしました。';
@@ -233,14 +242,79 @@
       statusEl.classList.add('error');
       return;
     }
+    if (rolling) return;
     statusEl.classList.remove('error');
     const faces = new Uint8Array(n);
     for (let i = 0; i < n; i++) { const v = rollDie(); faces[i] = v; counts[v]++; }
     totalRolls++;
     history.push({ no: totalRolls, faces });
     if (history.length > HISTORY_LIMIT) history.shift();
-    statusEl.textContent = `${n} 個のサイコロを振りました。`;
-    renderAll(faces);
+
+    // 転がっている間は結果（集計・履歴）を出さず、止まってから出す
+    rolling = true; rollBtn.disabled = true; resetBtn.disabled = true;
+    statusEl.textContent = '転がっています…';
+    animateRoll(faces, () => {
+      rolling = false; rollBtn.disabled = false; resetBtn.disabled = false;
+      statusEl.textContent = `${n} 個のサイコロを振りました。`;
+      cap.textContent = `第 ${totalRolls.toLocaleString()} 回の出目`;
+      renderStats();
+      renderHistory();
+    });
+  }
+
+  let rolling = false;
+  const cap = $('latest-caption');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  // 転がる演出：転がっている間は目がぱらぱら変わり、だんだん遅くなって最後の目で止まる
+  function animateRoll(faces, done) {
+    const box = $('dice');
+    box.replaceChildren();
+    box.classList.toggle('many', faces.length > 20);
+    cap.textContent = '';
+    if (reduceMotion.matches) {
+      faces.forEach((v) => box.appendChild(dieEl(v, false)));
+      done();
+      return;
+    }
+    const els = [];
+    let longest = 0;
+    faces.forEach((v) => {
+      const d = dieEl(randFace(), true);
+      const dur = 750 + Math.random() * 350;
+      longest = Math.max(longest, dur);
+      d.style.setProperty('--dur', dur + 'ms');
+      d.style.setProperty('--dx', (Math.random() * 120 - 60).toFixed(0) + 'px');
+      d.style.setProperty('--spin', ((Math.random() < .5 ? -1 : 1) * (360 + Math.random() * 540)).toFixed(0) + 'deg');
+      box.appendChild(d);
+      els.push({ d, v, end: dur * 0.8 });
+    });
+    const t0 = performance.now();
+    let lastSwap = 0;
+    const tick = (now) => {
+      const t = now - t0;
+      // 目を替える間隔：初め 60ms → 終わりに向けて 160ms まで伸ばす
+      const gap = 60 + 100 * Math.min(1, t / longest);
+      if (now - lastSwap >= gap) {
+        lastSwap = now;
+        els.forEach((e) => {
+          if (t < e.end) setFace(e.d, randFace());
+          else if (!e.settled) { setFace(e.d, e.v); e.settled = true; }
+        });
+      }
+      if (t < longest) { requestAnimationFrame(tick); return; }
+      els.forEach((e) => { setFace(e.d, e.v); e.d.classList.remove('rolling'); });
+      done();
+    };
+    requestAnimationFrame(tick);
+  }
+
+  function randFace() { return 1 + Math.floor(Math.random() * FACES); }
+
+  function setFace(d, v) {
+    d.dataset.v = v;
+    d.setAttribute('aria-label', `${v} の目`);
+    d.querySelectorAll('.pip').forEach((p, i) => p.classList.toggle('on', PIPS[v].includes(i)));
   }
 
   // ---- 描画 ----
@@ -268,7 +342,7 @@
     }
     box.classList.toggle('many', last.length > 20);
     const frag = document.createDocumentFragment();
-    last.forEach((v) => frag.appendChild(dieEl(v, true)));
+    last.forEach((v) => frag.appendChild(dieEl(v, false)));
     box.appendChild(frag);
     cap.textContent = `第 ${totalRolls.toLocaleString()} 回の出目`;
   }
